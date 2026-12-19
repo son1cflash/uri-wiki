@@ -329,6 +329,7 @@
       '<form class="wiki-editor" id="wiki-editor">' +
       (!canSave ? '<p class="editor-notice">편집 API가 아직 연결되지 않았어요. 미리보기는 사용할 수 있고, 실제 저장은 GitHub에서 해주세요.</p>' : '') +
       '<div class="editor-toolbar"><button type="button" data-insert="bold">굵게</button><button type="button" data-insert="link">링크</button><button type="button" data-insert="heading">제목</button><button type="button" data-insert="note">각주</button><button type="button" id="wiki-photo-btn"' + (canSave ? '' : ' disabled') + '>📷 사진</button><input type="file" id="wiki-photo" accept="image/*" hidden><a href="' + docLink("위키 문법 도움말") + '" target="_blank" rel="noopener">문법 도움말 ↗</a></div>' +
+      '<p id="wiki-photo-status" class="editor-status" role="status" aria-live="polite"></p>' +
       '<label for="wiki-source">문서 내용</label><textarea id="wiki-source" spellcheck="false" rows="18" required></textarea>' +
       '<div class="editor-fields"><label>편집자 이름<input id="wiki-author" maxlength="30" placeholder="닉네임 (기록용)" required></label>' +
       '<label>수정 요약<input id="wiki-summary" maxlength="100" placeholder="변경 내용"></label></div>' +
@@ -351,10 +352,19 @@
     // 사진 올리기: 크기를 줄여서 저장 서버로 보내고, 커서 자리에 사진 문법 넣기
     const photoBtn = document.getElementById("wiki-photo-btn");
     const photoInput = document.getElementById("wiki-photo");
+    const photoStatus = document.getElementById("wiki-photo-status");
+    const say = (msg) => { photoStatus.textContent = msg; status.textContent = msg; };
     photoBtn.addEventListener("click", () => {
-      const author = document.getElementById("wiki-author").value.trim();
-      const pass = document.getElementById("wiki-password").value;
-      if (!author || !pass) { status.textContent = "사진을 올리려면 먼저 편집자 이름과 공용 비밀번호를 써 주세요."; return; }
+      const authorEl = document.getElementById("wiki-author");
+      const passEl = document.getElementById("wiki-password");
+      if (!authorEl.value.trim() || !passEl.value) {
+        say("사진을 올리려면 아래 칸에 편집자 이름과 공용 비밀번호를 먼저 써 주세요. 쓰고 나서 📷 사진을 다시 누르면 돼요.");
+        const el = !authorEl.value.trim() ? authorEl : passEl;
+        el.scrollIntoView({ behavior: "smooth", block: "center" }); el.focus({ preventScroll: true });
+        el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1200);
+        return;
+      }
+      photoStatus.textContent = "";
       photoInput.click();
     });
     photoInput.addEventListener("change", async () => {
@@ -364,7 +374,7 @@
       const author = document.getElementById("wiki-author").value.trim();
       const pass = document.getElementById("wiki-password").value;
       const at = [field.selectionStart, field.selectionEnd];
-      photoBtn.disabled = true; status.textContent = "사진 올리는 중…";
+      photoBtn.disabled = true; say("사진 올리는 중…");
       try {
         const blob = await shrinkImage(file);
         const data = await blobToBase64(blob);
@@ -377,9 +387,9 @@
         uploadedPreview.set(result.name, URL.createObjectURL(blob));
         field.setRangeText("[[파일:" + result.name + "|width=300]]", at[0], at[1], "end");
         field.dispatchEvent(new Event("input")); field.focus();
-        status.textContent = "사진을 올렸어요! 문서를 저장해야 문서에 들어가요. (사진 크기는 width=300 숫자로 바꿀 수 있어요)";
+        say("사진을 올렸어요! 저장하기를 눌러야 문서에 들어가요. (사진 크기는 width=300 숫자로 바꿀 수 있어요)");
       } catch (err) {
-        status.textContent = err.message === "Failed to fetch" ? "저장 서버에 연결할 수 없어요. 잠시 뒤 다시 해 주세요." : err.message;
+        say(err.message === "Failed to fetch" ? "저장 서버에 연결할 수 없어요. 잠시 뒤 다시 해 주세요." : err.message);
       } finally { photoBtn.disabled = false; }
     });
     document.getElementById("wiki-preview-btn").addEventListener("click", async () => {
