@@ -56,3 +56,13 @@ for line in log.splitlines():
 with open("index.json", "w", encoding="utf-8") as fh:
     json.dump({"docs": sorted(docs.values(), key=lambda d: d["t"]), "recent": recent, "built": os.environ.get("GITHUB_SHA", "")[:12] or str(int(__import__("time").time()))}, fh, ensure_ascii=False)
 print(f"{len(docs)} docs, {len(recent)} recent changes")
+
+# 배포할 때 index.html의 js/css 주소에 버전을 붙여서, 친구들 브라우저가 예전 코드를 쓰지 않게 하기
+sha = os.environ.get("GITHUB_SHA", "")[:12]
+if sha:
+    with open("index.html", encoding="utf-8") as fh:
+        html = fh.read()
+    html = re.sub(r'(src|href)="((?:config|parser|app)\.js|style\.css)"', lambda m: f'{m.group(1)}="{m.group(2)}?v={sha}"', html)
+    with open("index.html", "w", encoding="utf-8") as fh:
+        fh.write(html)
+    print("versioned assets:", sha)
