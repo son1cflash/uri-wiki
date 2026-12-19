@@ -9,6 +9,7 @@
   const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
   const pathOf = (t) => `${C.dir}/${t}.txt`;
   const docLink = (t) => "#/w/" + encodeURIComponent(t);
+  const editorLink = (t) => "#/edit/" + encodeURIComponent(t);
   const editUrl = (t) => `${GH}/edit/${C.branch}/${encPath(pathOf(t))}`;
   const historyUrl = (t) => `${GH}/commits/${C.branch}/${encPath(pathOf(t))}`;
   const newUrl = (t) =>
@@ -103,8 +104,8 @@
     if (src == null && !isCat) {
       $doc.innerHTML = head(title) +
         `<div class="missing-box"><p>'<b>${esc(title)}</b>' 문서가 아직 없어요.</p>` +
-        `<p>${btn(newUrl(title), "✏️ 새 문서 만들기", true)}</p>` +
-        `<p class="hint">GitHub에서 내용을 쓰고 <b>Commit changes</b>를 누르면 저장돼요. 저장 후 이 페이지를 새로고침하세요.</p></div>` +
+        `<p>${btn(editorLink(title), "✏️ 새 문서 만들기")}</p>` +
+        `<p class="hint">문서 편집기에서 작성하고 저장할 수 있어요.</p></div>` +
         searchResultsHtml(title, idx, true);
       return;
     }
@@ -113,7 +114,7 @@
     const meta = idx.byTitle.get(title);
     const sub = meta && meta.m ? `최근 수정 시각: ${fmtTime(meta.m)}${meta.a ? " · " + esc(meta.a) : ""}` : "";
     const buttons =
-      (src != null ? btn(editUrl(title), "편집", true) : btn(newUrl(title), "만들기", true)) +
+      btn(editorLink(title), src != null ? "편집" : "만들기") +
       btn("#/backlinks/" + encodeURIComponent(title), "역링크") +
       (src != null ? btn(historyUrl(title), "역사", true) : "");
 
@@ -199,16 +200,133 @@
     const idx = await loadIndex();
     const exact = idx.byTitle.has(q);
     $doc.innerHTML = head("검색") +
-      (exact ? "" : `<p>'<b>${esc(q)}</b>' 문서가 없어요. ${btn(newUrl(q), "새로 만들기", true)}</p>`) +
+      (exact ? "" : `<p>'<b>${esc(q)}</b>' 문서가 없어요. ${btn(editorLink(q), "새로 만들기")}</p>`) +
       searchResultsHtml(q, idx, false);
   }
+
+  // ---------- 위키 내 편집 ----------
+  let editDraft = null;
+  const validTitle = (t) => typeof t === "string" && t === t.trim() &&
+    t.length > 0 && t.length <= 160 && !/[\\\u0000-\u001f\u007f#?]/.test(t) &&
+    t.split("/").every(p => p && p === p.trim() && p !== "." && p !== ".." && !p.startsWith("."));
+
+  async function showEditor(title) {
+    title = title.replace(/\s+/g, " ").trim();
+    setTitle(title + " 편집");
+    if (!validTitle(title)) {
+      $doc.innerHTML = head("편집할 수 없는 문서", btn(docLink(C.frontPage), "돌아가기"));
+      return;
+    }
+    const routeHash = location.hash;
+    $doc.innerHTML = '<p class="loading">편집할 문서를 불러오는 중…</p>';
+    let original, sha, exists;
+    try {
+      const r = await fetch(`${API}/contents/${encPath(pathOf(title))}?ref=${encodeURIComponent(C.branch)}`, {
+        headers: { Accept: "application/vnd.github+json" }, cache: "no-store"
+      });
+      if (r.status === 404) { original = template(title); sha = null; exists = false; }
+      else if (!r.ok) throw new Error("문서 원본을 확인할 수 없어요. 잠시 후 다시 시도해 주세요.");
+      else {
+        const file = await r.json();
+        if (file.type !== "file" || file.encoding !== "base64" || !/^[0-9a-f]{40}$/i.test(file.sha)) throw new Error("지원하지 않는 문서 형식이에요.");
+        original = new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(atob(file.content.replace(/\s/g, "")), c => c.charCodeAt(0)));
+        sha = file.sha; exists = true;
+      }
+    } catch (err) {
+      if (location.hash !== routeHash) return;
+      $doc.innerHTML = head(title + " 편집", btn(docLink(title), "돌아가기")) +
+        '<p class="editor-status" role="alert">' + esc(err.message) + '</p><p>' +
+        btn(editUrl(title), "GitHub에서 편집", true) + '</p>';
+      return;
+    }
+    if (location.hash !== routeHash) return;
+    if (editDraft && editDraft.title === title && editDraft.sha === sha) original = editDraft.original;
+    else editDraft = { title, sha, original, content: original, dirty: false, hash: routeHash };
+    const draft = editDraft;
+    const canSave = /^https:\/\//.test(C.editApi || "");
+    $doc.innerHTML = head(title + (exists ? " 편집" : " 만들기"), btn(docLink(title), "문서로") +
+      btn(exists ? editUrl(title) : newUrl(title), "GitHub에서 편집", true)) +
+      '<form class="wiki-editor" id="wiki-editor">' +
+      (!canSave ? '<p class="editor-notice">편집 API가 아직 연결되지 않았어요. 미리보기는 사용할 수 있고, 실제 저장은 GitHub에서 해주세요.</p>' : '') +
+      '<div class="editor-toolbar"><button type="button" data-insert="bold">굵게</button><button type="button" data-insert="link">링크</button><button type="button" data-insert="heading">제목</button><button type="button" data-insert="note">각주</button><a href="' + docLink("위키 문법 도움말") + '" target="_blank" rel="noopener">문법 도움말 ↗</a></div>' +
+      '<label for="wiki-source">문서 내용</label><textarea id="wiki-source" spellcheck="false" rows="18" required></textarea>' +
+      '<div class="editor-fields"><label>편집자 이름<input id="wiki-author" maxlength="30" placeholder="닉네임 (기록용)" required></label>' +
+      '<label>수정 요약<input id="wiki-summary" maxlength="100" placeholder="변경 내용"></label></div>' +
+      '<label>공용 비밀번호<input id="wiki-password" type="password" autocomplete="off" maxlength="256" required' + (canSave ? '' : ' disabled') + '></label>' +
+      '<div class="editor-actions"><button type="button" id="wiki-preview-btn">미리보기</button><button type="button" id="wiki-cancel">취소</button><button type="submit" class="editor-save"' + (canSave ? '' : ' disabled') + '>저장하기</button></div>' +
+      '<p id="wiki-status" class="editor-status" role="status" aria-live="polite"></p></form><section id="wiki-preview" class="editor-preview" hidden><h2>미리보기</h2><div class="content"></div></section>';
+    const form = document.getElementById("wiki-editor");
+    const field = document.getElementById("wiki-source");
+    const status = document.getElementById("wiki-status");
+    const preview = document.getElementById("wiki-preview");
+    field.value = draft.content;
+    field.addEventListener("input", () => { draft.content = field.value; draft.dirty = draft.content !== draft.original; });
+    const wrappers = { bold: ["'''", "'''", "굵은 글씨"], link: ["[[", "]]", "문서 이름"], heading: ["\n== ", " ==\n", "제목"], note: ["[* ", "]", "각주"] };
+    form.querySelectorAll("[data-insert]").forEach(b => b.addEventListener("click", () => {
+      const [before, after, fallback] = wrappers[b.dataset.insert];
+      const selected = field.value.slice(field.selectionStart, field.selectionEnd);
+      field.setRangeText(before + (selected || fallback) + after, field.selectionStart, field.selectionEnd, "end");
+      field.dispatchEvent(new Event("input")); field.focus();
+    }));
+    document.getElementById("wiki-preview-btn").addEventListener("click", async () => {
+      try {
+        const idx = await loadIndex();
+        if (location.hash !== routeHash) return;
+        const res = parse(field.value, { link: docLink, exists: t => idx.offline ? null : idx.byTitle.has(t) || t === title });
+        preview.querySelector(".content").innerHTML = res.html;
+        preview.hidden = false; preview.scrollIntoView({ behavior: "smooth" });
+      } catch { status.textContent = "미리보기를 만들 수 없어요. 문법을 확인해 주세요."; }
+    });
+    // Do not let a preview link navigate away from the draft.
+    preview.addEventListener("click", e => { if (e.target.closest("a:not(.anc)")) e.preventDefault(); });
+    document.getElementById("wiki-cancel").addEventListener("click", () => {
+      if (draft.dirty && !window.confirm("수정한 내용을 버릴까요?")) return;
+      editDraft = null; go(title);
+    });
+    let saving = false;
+    form.addEventListener("submit", async e => {
+      e.preventDefault();
+      if (!canSave || saving) return;
+      if (exists && field.value === draft.original) { status.textContent = "변경한 내용이 없어요."; return; }
+      if (new TextEncoder().encode(field.value).length > 128 * 1024) { status.textContent = "문서는 128KB까지 저장할 수 있어요."; return; }
+      const pass = document.getElementById("wiki-password");
+      const submit = form.querySelector('[type="submit"]');
+      saving = true; submit.disabled = true; status.textContent = "저장하는 중…";
+      const payload = { title, sha, content: field.value, author: document.getElementById("wiki-author").value.trim(),
+        summary: document.getElementById("wiki-summary").value.trim(), password: pass.value };
+      pass.value = "";
+      try {
+        const r = await fetch(C.editApi.replace(/\/$/, "") + "/save", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+        });
+        const result = await r.json();
+        if (!r.ok) throw new Error(result.error || "저장에 실패했어요.");
+        if (!result.ok || !result.commit) throw new Error("저장 결과를 확인하지 못했어요. 문서 이력을 확인해 주세요.");
+        editDraft = null; indexAt = 0;
+        if (location.hash === routeHash) go(title);
+      } catch (err) {
+        status.textContent = err.message === "Failed to fetch" ? "저장 서버에 연결할 수 없어요. 문서 이력을 확인하고 다시 시도해 주세요." : err.message;
+      } finally { payload.password = ""; saving = false; submit.disabled = false; }
+    });
+  }
+
+  window.addEventListener("beforeunload", e => {
+    if (editDraft?.dirty) { e.preventDefault(); e.returnValue = ""; }
+  });
 
   // ---------- 라우터 ----------
   function go(title) { location.hash = docLink(title); }
 
   function route() {
-    const h = decodeURIComponent(location.hash.replace(/^#/, ""));
+    if (editDraft?.dirty && location.hash !== editDraft.hash) {
+      if (!window.confirm("수정한 내용을 버리고 이동할까요?")) { location.hash = editDraft.hash; return; }
+      editDraft = null;
+    }
+    let h;
+    try { h = decodeURIComponent(location.hash.replace(/^#/, "")); }
+    catch { return showDoc(C.frontPage); }
     let m;
+    if ((m = h.match(/^\/edit\/(.+)$/))) { window.scrollTo(0, 0); return showEditor(m[1]); }
     window.scrollTo(0, 0);
     if (!h || h === "/") return showDoc(C.frontPage);
     if ((m = h.match(/^\/w\/(.+)$/))) return showDoc(m[1]);

@@ -5,5 +5,6 @@ window.WIKI_CONFIG = {
   repo: "uri-wiki",            // 저장소 이름
   branch: "main",              // 브랜치
   dir: "w",                    // 문서가 들어있는 폴더
+  editApi: "", // 배포한 Worker 주소 (설정 전에는 미리보기와 GitHub 편집만 가능)
   frontPage: "대문",            // 첫 화면 문서
 };
