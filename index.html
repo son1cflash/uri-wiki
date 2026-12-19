@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>세상탈출위키</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="config.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner">
+      <a class="logo" href="#/" id="logo">세상탈출위키</a>
+      <nav class="menu">
+        <a href="#/recent">최근 변경</a>
+        <a href="#/all">모든 문서</a>
+        <a href="#/random">랜덤</a>
+      </nav>
+      <form class="search" id="search">
+        <input id="q" type="search" placeholder="문서 검색 / 이동" autocomplete="off">
+        <button type="submit" aria-label="이동">→</button>
+        <ul class="suggest" id="suggest" hidden></ul>
+      </form>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <article class="doc" id="doc">
+      <p class="loading">불러오는 중…</p>
+    </article>
+  </main>
+
+  <footer class="foot">
+    <span id="foot-name">세상탈출위키</span> · 친구들이 함께 쓰는 위키 ·
+    <a id="foot-repo" href="#" target="_blank" rel="noopener">GitHub 저장소</a> ·
+    <a href="#/w/위키 문법 도움말">문법 도움말</a>
+  </footer>
+
+  <script src="parser.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

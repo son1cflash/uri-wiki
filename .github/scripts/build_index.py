@@ -1,0 +1,53 @@
+"""w/ 폴더의 문서들과 git 기록으로 index.json(문서 목록, 검색용 내용, 최근 변경)을 만든다."""
+import json
+import os
+import subprocess
+
+DIR = "w"
+EXT = ".txt"
+
+
+def title_of(path):
+    if not path.startswith(DIR + "/") or not path.endswith(EXT):
+        return None
+    return path[len(DIR) + 1 : -len(EXT)]
+
+
+docs = {}
+for root, _, files in os.walk(DIR):
+    for f in files:
+        p = os.path.join(root, f).replace(os.sep, "/")
+        t = title_of(p)
+        if t is None:
+            continue
+        with open(p, encoding="utf-8", errors="replace") as fh:
+            docs[t] = {"t": t, "c": fh.read()}
+
+log = subprocess.run(
+    ["git", "-c", "core.quotepath=off", "log", "-n", "500", "--no-renames", "--name-status",
+     "--format=@@%H%x09%an%x09%aI%x09%s", "--", DIR],
+    capture_output=True, text=True, encoding="utf-8",
+).stdout
+
+recent = []
+cur = None
+for line in log.splitlines():
+    if line.startswith("@@"):
+        parts = line[2:].split("\t", 3)
+        cur = {"a": parts[1], "d": parts[2], "msg": parts[3] if len(parts) > 3 else ""}
+        continue
+    if not line.strip() or cur is None:
+        continue
+    status, _, path = line.partition("\t")
+    t = title_of(path)
+    if t is None:
+        continue
+    if len(recent) < 100:
+        recent.append({"t": t, "s": status[:1], "a": cur["a"], "d": cur["d"], "msg": cur["msg"]})
+    if t in docs and "m" not in docs[t]:
+        docs[t]["m"] = cur["d"]
+        docs[t]["a"] = cur["a"]
+
+with open("index.json", "w", encoding="utf-8") as fh:
+    json.dump({"docs": sorted(docs.values(), key=lambda d: d["t"]), "recent": recent}, fh, ensure_ascii=False)
+print(f"{len(docs)} docs, {len(recent)} recent changes")
