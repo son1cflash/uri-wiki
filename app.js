@@ -5,6 +5,18 @@
   const API = `https://api.github.com/repos/${C.owner}/${C.repo}`;
   const GH = `https://github.com/${C.owner}/${C.repo}`;
   const $doc = document.getElementById("doc");
+  const sidebar = document.createElement("aside");
+  sidebar.className = "wiki-sidebar";
+  sidebar.setAttribute("aria-label", "문서 탐색");
+  $doc.after(sidebar);
+  function renderSidebar(idx) {
+    const recent = (idx.recent || []).filter(r => r.s !== "D");
+    const seen = new Set();
+    const rows = recent.filter(r => !seen.has(r.t) && seen.add(r.t)).slice(0, 8);
+    sidebar.innerHTML = '<section class="side-panel"><h2>최근 변경 <a href="#/recent" aria-label="최근 변경 전체 보기">›</a></h2>' +
+      (rows.length ? '<ul>' + rows.map(r => '<li><a href="' + docLink(r.t) + '">' + esc(r.t) + '</a><time>' + esc(ago(r.d)) + '</time></li>').join("") + '</ul>' : '<p class="hint">최근 변경 기록이 없어요.</p>') +
+      '</section><section class="side-panel"><h2>문서 탐색</h2><ul><li><a href="#/all">모든 문서</a></li><li><a href="#/random">랜덤 문서</a></li><li><a href="' + docLink("분류:세상탈출 멤버") + '">멤버 목록</a></li></ul></section>';
+  }
 
   const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
   const pathOf = (t) => `${C.dir}/${t}.txt`;
@@ -39,6 +51,7 @@
     }
     indexAt = Date.now();
     INDEX.byTitle = new Map(INDEX.docs.map((d) => [d.t, d]));
+    renderSidebar(INDEX);
     return INDEX;
   }
 
@@ -85,8 +98,8 @@
   function setTitle(t) { document.title = t ? `${t} - ${C.name}` : C.name; }
 
   function head(title, buttons, sub) {
-    return `<div class="doc-head"><h1 class="doc-title">${esc(title)}</h1>` +
-      `<div class="doc-btns">${buttons || ""}</div></div>` + (sub ? `<div class="doc-sub">${sub}</div>` : "");
+    return `<div class="doc-head"><div class="doc-heading"><h1 class="doc-title">${esc(title)}</h1>${sub ? `<div class="doc-sub">${sub}</div>` : ""}</div>` +
+      `<div class="doc-btns">${buttons || ""}</div></div>`;
   }
   const btn = (href, label, ext) =>
     `<a class="btn" href="${esc(href)}"${ext ? ' target="_blank" rel="noopener"' : ""}>${label}</a>`;
@@ -94,6 +107,7 @@
   async function showDoc(title) {
     title = title.replace(/\s+/g, " ").trim();
     setTitle(title);
+    $doc.classList.toggle("doc-home", title === C.frontPage);
     $doc.innerHTML = `<p class="loading">불러오는 중…</p>`;
     const idx = await loadIndex();
     const src = await loadDoc(title);
@@ -109,7 +123,7 @@
       return;
     }
 
-    const res = parse(src || "", { link: docLink, exists });
+    const res = parse(src || "", { link: docLink, exists, noAutoToc: title === C.frontPage });
     const meta = idx.byTitle.get(title);
     const sub = meta && meta.m ? `최근 수정 시각: ${fmtTime(meta.m)}${meta.a ? " · " + esc(meta.a) : ""}` : "";
     const buttons =
@@ -133,6 +147,18 @@
       : "";
 
     $doc.innerHTML = head(title, buttons, sub) + cats + `<div class="content">${res.html}</div>` + catList;
+    // Keep member source documents editable without requiring layout markup.
+    if (res.categories.includes("세상탈출 멤버") || title === "세상탈출") {
+      const box = [...$doc.querySelectorAll(".content > .wikibox")].find(b =>
+        b.children.length === 1 && b.firstElementChild.matches(".tablewrap") &&
+        b.querySelector("table.wtable"));
+      if (box) {
+        const tableWrap = box.firstElementChild;
+        tableWrap.classList.add("profilebox");
+        tableWrap.querySelector("table").classList.add("infobox");
+        box.replaceWith(tableWrap);
+      }
+    }
   }
 
   const ko = (a, b) => a.localeCompare(b, "ko");
