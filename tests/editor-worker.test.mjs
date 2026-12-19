@@ -73,3 +73,23 @@ test("문서 읽기(/doc): 토큰으로 읽고 비번은 필요 없음", async (
     assert.equal((await worker.fetch(get("김현서", "https://other.example"), env)).status, 403);
   } finally { globalThis.fetch = old; }
 });
+
+const upReq = (body) => new Request("https://worker.example/upload", { method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const jpg = Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF, 0xE0]), Buffer.alloc(100, 1)]).toString("base64");
+test("사진 올리기: 비번 확인, 진짜 사진만, 서버가 이름 정함, 동시 저장 재시도", async () => {
+  const old = globalThis.fetch; let puts = 0, last;
+  globalThis.fetch = async (url, opts) => { puts++; last = { url, body: JSON.parse(opts.body) }; return new Response("{}", { status: puts < 2 ? 409 : 201 }); };
+  try {
+    assert.equal((await worker.fetch(upReq({ password: "bad", author: "a", data: jpg }), env, noWait)).status, 401);
+    assert.equal(puts, 0);
+    assert.equal((await worker.fetch(upReq({ password: env.WIKI_PASSWORD, author: "a", data: Buffer.from("<script>").toString("base64") }), env, noWait)).status, 415);
+    const r = await worker.fetch(upReq({ password: env.WIKI_PASSWORD, author: "소닉", data: jpg, name: "../../config.js" }), env, noWait);
+    const j = await r.json();
+    assert.equal(r.status, 200); assert.equal(puts, 2);
+    assert.match(j.name, /^업로드\/\d{14}-[0-9a-f]{6}\.jpg$/);
+    assert.ok(last.url.includes("/contents/files/" + encodeURIComponent("업로드") + "/"));
+    assert.equal(last.body.content, jpg); assert.equal("sha" in last.body, false);
+    const big = Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF]), Buffer.alloc(3 * 1024 * 1024)]).toString("base64");
+    assert.equal((await worker.fetch(upReq({ password: env.WIKI_PASSWORD, author: "a", data: big }), env, noWait)).status, 413);
+  } finally { globalThis.fetch = old; }
+});

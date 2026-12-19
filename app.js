@@ -256,6 +256,35 @@
     t.length > 0 && t.length <= 160 && !/[\\\u0000-\u001f\u007f#?]/.test(t) &&
     t.split("/").every(p => p && p === p.trim() && p !== "." && p !== ".." && !p.startsWith("."));
 
+  const uploadedPreview = new Map(); // 방금 올린 사진: 사이트에 반영되기 전 미리보기용
+
+  // 긴 쪽 1600px까지 줄이고 JPG로 (움직이는 GIF와 작은 사진은 그대로)
+  async function shrinkImage(file) {
+    if (!/^image\//.test(file.type)) throw new Error("사진 파일만 올릴 수 있어요.");
+    if (file.type === "image/gif" || (file.size <= 700 * 1024 && /jpeg|png|webp/.test(file.type))) {
+      if (file.size > 3 * 1024 * 1024) throw new Error("사진이 너무 커요. 3MB 이하로 올려 주세요.");
+      return file;
+    }
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error("이 사진은 열 수 없어요. JPG나 PNG로 올려 주세요.")); i.src = url; });
+      const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
+      const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+      const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.85));
+      if (!blob) throw new Error("사진을 변환하지 못했어요.");
+      if (blob.size > 3 * 1024 * 1024) throw new Error("사진이 너무 커요. 3MB 이하로 올려 주세요.");
+      return blob;
+    } finally { URL.revokeObjectURL(url); }
+  }
+  const blobToBase64 = (blob) => new Promise((ok, bad) => {
+    const fr = new FileReader();
+    fr.onload = () => ok(String(fr.result).split(",")[1]);
+    fr.onerror = () => bad(new Error("사진을 읽지 못했어요."));
+    fr.readAsDataURL(blob);
+  });
+
   async function showEditor(title) {
     title = title.replace(/\s+/g, " ").trim();
     setTitle(title + " 편집");
@@ -299,7 +328,7 @@
       btn(exists ? editUrl(title) : newUrl(title), "GitHub에서 편집", true)) +
       '<form class="wiki-editor" id="wiki-editor">' +
       (!canSave ? '<p class="editor-notice">편집 API가 아직 연결되지 않았어요. 미리보기는 사용할 수 있고, 실제 저장은 GitHub에서 해주세요.</p>' : '') +
-      '<div class="editor-toolbar"><button type="button" data-insert="bold">굵게</button><button type="button" data-insert="link">링크</button><button type="button" data-insert="heading">제목</button><button type="button" data-insert="note">각주</button><a href="' + docLink("위키 문법 도움말") + '" target="_blank" rel="noopener">문법 도움말 ↗</a></div>' +
+      '<div class="editor-toolbar"><button type="button" data-insert="bold">굵게</button><button type="button" data-insert="link">링크</button><button type="button" data-insert="heading">제목</button><button type="button" data-insert="note">각주</button><button type="button" id="wiki-photo-btn"' + (canSave ? '' : ' disabled') + '>📷 사진</button><input type="file" id="wiki-photo" accept="image/*" hidden><a href="' + docLink("위키 문법 도움말") + '" target="_blank" rel="noopener">문법 도움말 ↗</a></div>' +
       '<label for="wiki-source">문서 내용</label><textarea id="wiki-source" spellcheck="false" rows="18" required></textarea>' +
       '<div class="editor-fields"><label>편집자 이름<input id="wiki-author" maxlength="30" placeholder="닉네임 (기록용)" required></label>' +
       '<label>수정 요약<input id="wiki-summary" maxlength="100" placeholder="변경 내용"></label></div>' +
@@ -319,12 +348,50 @@
       field.setRangeText(before + (selected || fallback) + after, field.selectionStart, field.selectionEnd, "end");
       field.dispatchEvent(new Event("input")); field.focus();
     }));
+    // 사진 올리기: 크기를 줄여서 저장 서버로 보내고, 커서 자리에 사진 문법 넣기
+    const photoBtn = document.getElementById("wiki-photo-btn");
+    const photoInput = document.getElementById("wiki-photo");
+    photoBtn.addEventListener("click", () => {
+      const author = document.getElementById("wiki-author").value.trim();
+      const pass = document.getElementById("wiki-password").value;
+      if (!author || !pass) { status.textContent = "사진을 올리려면 먼저 편집자 이름과 공용 비밀번호를 써 주세요."; return; }
+      photoInput.click();
+    });
+    photoInput.addEventListener("change", async () => {
+      const file = photoInput.files && photoInput.files[0];
+      photoInput.value = "";
+      if (!file) return;
+      const author = document.getElementById("wiki-author").value.trim();
+      const pass = document.getElementById("wiki-password").value;
+      const at = [field.selectionStart, field.selectionEnd];
+      photoBtn.disabled = true; status.textContent = "사진 올리는 중…";
+      try {
+        const blob = await shrinkImage(file);
+        const data = await blobToBase64(blob);
+        const r = await fetch(C.editApi.replace(/\/$/, "") + "/upload", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password: pass, author, data }),
+        });
+        const result = await r.json().catch(() => ({}));
+        if (!r.ok || !result.ok || !result.name) throw new Error(result.error || "사진을 올리지 못했어요.");
+        uploadedPreview.set(result.name, URL.createObjectURL(blob));
+        field.setRangeText("[[파일:" + result.name + "|width=300]]", at[0], at[1], "end");
+        field.dispatchEvent(new Event("input")); field.focus();
+        status.textContent = "사진을 올렸어요! 문서를 저장해야 문서에 들어가요. (사진 크기는 width=300 숫자로 바꿀 수 있어요)";
+      } catch (err) {
+        status.textContent = err.message === "Failed to fetch" ? "저장 서버에 연결할 수 없어요. 잠시 뒤 다시 해 주세요." : err.message;
+      } finally { photoBtn.disabled = false; }
+    });
     document.getElementById("wiki-preview-btn").addEventListener("click", async () => {
       try {
         const idx = await loadIndex();
         if (location.hash !== routeHash) return;
         const res = parse(field.value, { link: docLink, exists: t => idx.offline ? null : idx.byTitle.has(t) || t === title });
         preview.querySelector(".content").innerHTML = res.html;
+        preview.querySelectorAll('img.wimg[src^="files/"]').forEach((img) => {
+          const name = decodeURIComponent(img.getAttribute("src").slice(6));
+          if (uploadedPreview.has(name)) img.src = uploadedPreview.get(name);
+        });
         preview.hidden = false; preview.scrollIntoView({ behavior: "smooth" });
       } catch { status.textContent = "미리보기를 만들 수 없어요. 문법을 확인해 주세요."; }
     });
@@ -407,6 +474,13 @@
   document.addEventListener("error", (e) => {
     const img = e.target;
     if (!(img instanceof HTMLImageElement) || !img.classList.contains("wimg") || img.dataset.fallback) return;
+    // 방금 올린 사진은 사이트 반영 전(1~2분)이라 GitHub 원본 주소로 먼저 불러보기
+    const rel = (img.getAttribute("src") || "").split("?")[0];
+    if (rel.startsWith("files/") && !img.dataset.raw) {
+      img.dataset.raw = "1";
+      img.src = `https://raw.githubusercontent.com/${C.owner}/${C.repo}/${C.branch}/${rel}`;
+      return;
+    }
     img.dataset.fallback = "1";
     const name = (img.alt || "?").slice(0, 6);
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="#d9f2ef"/>` +

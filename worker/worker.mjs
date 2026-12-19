@@ -14,13 +14,13 @@ async function constantEqual(a,b) {
   const u = new Uint8Array(x), v = new Uint8Array(y);
   let diff = 0; for (let i=0;i<u.length;i++) diff |= u[i] ^ v[i]; return diff === 0;
 }
-async function readBody(req) {
-  if (Number(req.headers.get("Content-Length") || 0) > MAX_BODY) throw new Error("large");
+async function readBody(req, max = MAX_BODY) {
+  if (Number(req.headers.get("Content-Length") || 0) > max) throw new Error("large");
   const reader = req.body?.getReader();
   if (!reader) throw new Error("missing");
   const pieces=[]; let n=0;
   for (;;) { const {value,done}=await reader.read(); if(done) break; n+=value.length;
-    if(n>MAX_BODY) { await reader.cancel(); throw new Error("large"); } pieces.push(value); }
+    if(n>max) { await reader.cancel(); throw new Error("large"); } pieces.push(value); }
   const buffer=new Uint8Array(n); let i=0; for(const p of pieces){buffer.set(p,i);i+=p.length;}
   return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(buffer));
 }
@@ -55,6 +55,43 @@ async function getDoc(env, title) {
 }
 const configured = (env) => !!env.GITHUB_TOKEN && /^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_REPO||"") && !!env.GITHUB_BRANCH;
 
+const MAX_IMAGE = 3 * 1024 * 1024;
+const MAX_UPLOAD_BODY = Math.ceil(MAX_IMAGE * 4 / 3) + 4096;
+// 파일 앞부분(매직 넘버)으로 진짜 사진인지 확인. 확장자는 서버가 정함
+function imageType(bytes) {
+  const b = (i) => bytes[i];
+  if (b(0) === 0xFF && b(1) === 0xD8 && b(2) === 0xFF) return "jpg";
+  if (b(0) === 0x89 && b(1) === 0x50 && b(2) === 0x4E && b(3) === 0x47) return "png";
+  if (b(0) === 0x47 && b(1) === 0x49 && b(2) === 0x46 && b(3) === 0x38) return "gif";
+  if (b(0) === 0x52 && b(1) === 0x49 && b(2) === 0x46 && b(3) === 0x46 && b(8) === 0x57 && b(9) === 0x45 && b(10) === 0x42 && b(11) === 0x50) return "webp";
+  return null;
+}
+async function upload(body, env, json, wait) {
+  const { data, author } = body;
+  if (typeof data !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(data) || !safeText(author, 30) || !author.trim())
+    return json({error:"사진 또는 편집자 정보가 올바르지 않아요."},400);
+  let bytes;
+  try { const bin = atob(data); bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); }
+  catch { return json({error:"사진 형식이 잘못됐어요."},400); }
+  if (bytes.length > MAX_IMAGE) return json({error:"사진이 너무 커요. 3MB 이하로 올려 주세요."},413);
+  const ext = imageType(bytes);
+  if (!ext) return json({error:"JPG, PNG, GIF, WEBP 사진만 올릴 수 있어요."},415);
+  const stamp = new Date(Date.now() + 9 * 3600 * 1000).toISOString().replace(/[-:T]/g, "").slice(0, 14); // 한국 시간
+  const rand = Array.from(crypto.getRandomValues(new Uint8Array(3)), (x) => x.toString(16).padStart(2, "0")).join("");
+  const name = "업로드/" + stamp + "-" + rand + "." + ext;
+  const fileUrl = "https://api.github.com/repos/" + env.GITHUB_REPO + "/contents/files/" + name.split("/").map(encodeURIComponent).join("/");
+  const payload = { message: "[위키 편집: " + author.trim() + "] 사진 올림 " + name, branch: env.GITHUB_BRANCH, content: data };
+  for (let attempt = 1; ; attempt++) {
+    let r;
+    try { r = await fetch(fileUrl, { method: "PUT", headers: { ...ghHeaders(env), "Content-Type": "application/json" }, body: JSON.stringify(payload) }); }
+    catch { return json({error:"GitHub 접속에 실패했어요. 잠시 뒤 다시 올려 주세요."},502); }
+    if (r.ok) return json({ ok: true, name });
+    // 다른 사람이 동시에 저장해서 거절된 경우만 다시 시도
+    if ((r.status !== 409 && r.status !== 422) || attempt >= 5) return json({error: attempt >= 5 ? "지금 저장하는 사람이 많아요. 잠시 뒤 다시 올려 주세요." : "사진을 저장하지 못했어요."}, r.status === 409 || r.status === 422 ? 409 : 502);
+    await wait(250 * attempt + Math.floor(Math.random() * 250));
+  }
+}
+
 export default {
   async fetch(req, env, opts) {
     const wait = (opts && opts.sleep) || sleep;
@@ -65,7 +102,7 @@ export default {
     const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers});
     if (!allowed) return json({error:"허용되지 않은 사이트예요."},403);
     const url = new URL(req.url);
-    if (url.pathname !== "/save" && url.pathname !== "/doc") return json({error:"없는 경로예요."},404);
+    if (url.pathname !== "/save" && url.pathname !== "/doc" && url.pathname !== "/upload") return json({error:"없는 경로예요."},404);
     if (req.method==="OPTIONS") return new Response(null,{status:204,headers:{...headers,"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type","Access-Control-Max-Age":"600"}});
 
     // 문서 원본 읽기 (토큰으로 읽어서 GitHub의 비로그인 호출 제한(시간당 60회)을 피함)
@@ -85,9 +122,11 @@ export default {
       return json({error:"편집 서버 설정이 아직 완료되지 않았어요."},503);
     if(!/^application\/json(?:;|$)/i.test(req.headers.get("Content-Type")||"")) return json({error:"JSON 요청이 필요해요."},415);
     let body;
-    try { body=await readBody(req); } catch(e) { return json({error:"요청이 너무 크거나 형식이 잘못됐어요."},e.message==="large"?413:400); }
+    try { body=await readBody(req, url.pathname === "/upload" ? MAX_UPLOAD_BODY : MAX_BODY); } catch(e) { return json({error:e.message==="large"?"사진이 너무 커요. 3MB 이하로 올려 주세요.":"요청이 너무 크거나 형식이 잘못됐어요."},e.message==="large"?413:400); }
     if(!body || typeof body!=="object" || typeof body.password!=="string" || body.password.length>256 ||
        !await constantEqual(body.password,env.WIKI_PASSWORD)) return json({error:"공용 비밀번호가 올바르지 않아요."},401);
+
+    if (url.pathname === "/upload") return upload(body, env, json, wait);
     const {title,sha,content,author,summary=""}=body;
     if(!validTitle(title) || !(sha===null || typeof sha==="string" && /^[a-f0-9]{40}$/i.test(sha)) ||
        typeof content!=="string" || !content.trim() || enc.encode(content).length>MAX_DOC ||
