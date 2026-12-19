@@ -122,7 +122,10 @@
       return diff === 0 ? "D-Day" : diff < 0 ? "D" + diff : "D+" + diff;
     }
     if (n === "youtube" && arg) {
-      const id = arg.split(",")[0].trim();
+      // 영상 ID 또는 유튜브 주소(watch?v=, youtu.be/, shorts/, live/) 모두 받기
+      let id = arg.split(",")[0].trim();
+      const um = id.match(/(?:youtu\.be\/|[?&]v=|\/(?:shorts|live|embed)\/)([\w-]{6,20})/);
+      if (um) id = um[1];
       if (!/^[\w-]{6,20}$/.test(id)) return "";
       return '<div class="video"><iframe src="https://www.youtube-nocookie.com/embed/' + id +
         '" allowfullscreen loading="lazy" title="YouTube"></iframe></div>';
