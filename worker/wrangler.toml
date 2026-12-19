@@ -1,0 +1,8 @@
+name = "uri-wiki-editor"
+main = "worker.mjs"
+compatibility_date = "2026-12-19"
+
+[vars]
+ALLOWED_ORIGIN = "https://son1cflash.github.io"
+GITHUB_REPO = "son1cflash/uri-wiki"
+GITHUB_BRANCH = "main"

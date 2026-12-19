@@ -1,0 +1,19 @@
+.wiki-editor { display: grid; gap: 12px; margin-top: 18px; }
+.wiki-editor label { display: grid; gap: 5px; font-weight: 600; font-size: 14px; }
+.wiki-editor textarea, .wiki-editor input {
+  width: 100%; border: 1px solid var(--line); border-radius: 3px;
+  background: var(--paper); color: var(--text); padding: 9px 10px; font: inherit;
+}
+.wiki-editor textarea { resize: vertical; min-height: 240px; font-family: ui-monospace, Consolas, "Malgun Gothic", monospace; line-height: 1.55; }
+.editor-toolbar, .editor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.editor-toolbar button, .editor-actions button { padding: 7px 12px; background: var(--box); border: 1px solid var(--line); border-radius: 3px; color: var(--text); font: inherit; cursor: pointer; }
+.editor-toolbar a { margin-left: auto; font-size: 13px; }
+.editor-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.editor-actions { justify-content: flex-end; }
+.editor-actions .editor-save { background: var(--main-dark); color: white; border-color: var(--main-dark); font-weight: 600; }
+.editor-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.editor-notice { background: var(--box); padding: 10px; border-left: 3px solid var(--main); margin: 0; }
+.editor-status { color: var(--muted); margin: 0; }
+.editor-status:not(:empty) { border-left: 3px solid var(--main); padding-left: 8px; }
+.editor-preview { border-top: 1px solid var(--line); margin-top: 18px; }
+@media (max-width: 640px) { .editor-fields { grid-template-columns: 1fr; } .wiki-editor textarea { min-height: 230px; } }
