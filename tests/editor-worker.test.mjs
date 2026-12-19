@@ -27,3 +27,49 @@ test("성공, 새 문서, 충돌 처리 (GitHub mock)",async()=>{
   status=422; assert.equal((await worker.fetch(req(good),env)).status,409);
  } finally {globalThis.fetch=old;}
 });
+
+const noWait = { sleep: async () => {} };
+const fileResp = (sha, text) => new Response(JSON.stringify({ type: "file", encoding: "base64", sha, content: Buffer.from(text).toString("base64") }), { status: 200 });
+test("동시 저장: 다른 문서 때문에 409가 나면 다시 시도해서 저장", async () => {
+  const old = globalThis.fetch; let puts = 0;
+  globalThis.fetch = async (url, opts) => {
+    if (opts?.method === "PUT") { puts++; return puts < 3 ? new Response("{}", { status: 409 }) : new Response(JSON.stringify({ commit: { sha: "c".repeat(40) } }), { status: 200 }); }
+    return fileResp(good.sha, "옛 내용"); // 이 문서는 그대로
+  };
+  try {
+    const r = await worker.fetch(req(good), env, noWait);
+    assert.equal(r.status, 200); assert.equal(puts, 3);
+  } finally { globalThis.fetch = old; }
+});
+test("동시 저장: 새 문서도 아직 없으면 다시 시도", async () => {
+  const old = globalThis.fetch; let puts = 0;
+  globalThis.fetch = async (url, opts) => {
+    if (opts?.method === "PUT") { puts++; return puts < 2 ? new Response("{}", { status: 409 }) : new Response(JSON.stringify({ commit: { sha: "c".repeat(40) } }), { status: 200 }); }
+    return new Response("{}", { status: 404 });
+  };
+  try { assert.equal((await worker.fetch(req({ ...good, sha: null }), env, noWait)).status, 200); } finally { globalThis.fetch = old; }
+});
+test("진짜 충돌: 같은 문서를 남이 먼저 고쳤으면 다시 시도하지 않음", async () => {
+  const old = globalThis.fetch; let puts = 0;
+  globalThis.fetch = async (url, opts) => {
+    if (opts?.method === "PUT") { puts++; return new Response("{}", { status: 409 }); }
+    return fileResp("d".repeat(40), "남이 고친 내용");
+  };
+  try {
+    const r = await worker.fetch(req(good), env, noWait);
+    assert.equal(r.status, 409); assert.equal(puts, 1); assert.match((await r.json()).error, /먼저 고쳤어요/);
+  } finally { globalThis.fetch = old; }
+});
+test("문서 읽기(/doc): 토큰으로 읽고 비번은 필요 없음", async () => {
+  const old = globalThis.fetch; let seenAuth;
+  globalThis.fetch = async (url, opts) => { seenAuth = opts.headers.Authorization; return url.includes(encodeURIComponent("없는문서")) ? new Response("{}", { status: 404 }) : fileResp("e".repeat(40), "== 개요 ==\n안녕"); };
+  const get = (t, from = origin) => new Request("https://worker.example/doc?title=" + encodeURIComponent(t), { headers: { Origin: from } });
+  try {
+    let r = await worker.fetch(get("김현서"), env); let j = await r.json();
+    assert.equal(r.status, 200); assert.equal(j.exists, true); assert.equal(j.sha, "e".repeat(40)); assert.equal(j.content, "== 개요 ==\n안녕");
+    assert.equal(seenAuth, "Bearer " + env.GITHUB_TOKEN);
+    r = await worker.fetch(get("없는문서"), env); assert.deepEqual(await r.json(), { exists: false });
+    assert.equal((await worker.fetch(get("../config.js"), env)).status, 400);
+    assert.equal((await worker.fetch(get("김현서", "https://other.example"), env)).status, 403);
+  } finally { globalThis.fetch = old; }
+});

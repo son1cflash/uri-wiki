@@ -56,8 +56,24 @@
     return INDEX;
   }
 
-  // 문서 내용: GitHub API(바로 반영) → 실패하면 사이트에 올라간 파일
+  // 저장 서버(Worker)로 문서 원본 읽기: GitHub 비로그인 호출 제한(시간당 60회)을 피함
+  // 결과: {exists:false} | {exists:true, sha, content} | null(서버 없음/실패)
+  async function workerDoc(title) {
+    if (!/^https:\/\//.test(C.editApi || "")) return null;
+    try {
+      const r = await fetch(C.editApi.replace(/\/$/, "") + "/doc?title=" + encodeURIComponent(title), { cache: "no-store" });
+      if (!r.ok) return null;
+      const j = await r.json();
+      if (j.exists === false) return { exists: false };
+      if (j.exists === true && typeof j.content === "string" && /^[0-9a-f]{40}$/i.test(j.sha)) return j;
+    } catch (e) { /* 아래 방법으로 */ }
+    return null;
+  }
+
+  // 문서 내용: 저장 서버 → GitHub API(바로 반영) → 실패하면 사이트에 올라간 파일
   async function loadDoc(title) {
+    const w = await workerDoc(title);
+    if (w) return w.exists ? w.content : null;
     try {
       const r = await fetch(`${API}/contents/${encPath(pathOf(title))}?ref=${C.branch}`, {
         headers: { Accept: "application/vnd.github.raw" },
@@ -247,6 +263,10 @@
     $doc.innerHTML = '<p class="loading">편집할 문서를 불러오는 중…</p>';
     let original, sha, exists;
     try {
+      const w = await workerDoc(title);
+      if (w && !w.exists) { original = template(title); sha = null; exists = false; }
+      else if (w) { original = w.content; sha = w.sha; exists = true; }
+      else {
       const r = await fetch(`${API}/contents/${encPath(pathOf(title))}?ref=${encodeURIComponent(C.branch)}`, {
         headers: { Accept: "application/vnd.github+json" }, cache: "no-store"
       });
@@ -257,6 +277,7 @@
         if (file.type !== "file" || file.encoding !== "base64" || !/^[0-9a-f]{40}$/i.test(file.sha)) throw new Error("지원하지 않는 문서 형식이에요.");
         original = new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(atob(file.content.replace(/\s/g, "")), c => c.charCodeAt(0)));
         sha = file.sha; exists = true;
+      }
       }
     } catch (err) {
       if (location.hash !== routeHash) return;
