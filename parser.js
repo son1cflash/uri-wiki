@@ -209,7 +209,7 @@
       }
       html += "</tr>";
     }
-    return '<div class="tablewrap"><table class="wtable' + tclass + '">' + html + "</table></div>";
+    return '<div class="tablewrap' + (tclass.toLowerCase() === ' infobox' ? ' profilebox' : '') + '"><table class="wtable' + tclass + '">' + html + "</table></div>";
   }
 
   function blocks(src, ctx, opts) {
@@ -304,18 +304,17 @@
       const num = counters.join(".");
       const id = "s-" + num;
       const tag = "h" + Math.min(depth + 2, 6);
-      toc.push('<li class="toc' + depth + '"><a class="anc" href="#" data-to="' + id + '">' + num + ".</a> " +
-        inline(h.text, ctx, opts) + "</li>");
+      toc.push('<li class="toc' + depth + '"><a class="anc" href="#" data-to="' + id + '">' + num + ". " + esc(h.text) + "</a></li>");
       html = html.replace("\u0002H" + idx + "\u0002",
         (idx === 0 ? "\u0002FIRSTH\u0002" : "") +
         "<" + tag + ' class="wh" id="' + id + '"><a class="anc num" href="#" data-to="' + id + '">' + num +
         ".</a> " + inline(h.text, ctx, opts) + "</" + tag + ">");
     });
-    const tocHtml = toc.length ? '<nav class="toc"><div class="toc-title">목차</div><ul>' + toc.join("") + "</ul></nav>" : "";
+    const tocHtml = toc.length ? '<details class="toc" open><summary class="toc-title">목차</summary><ul>' + toc.join("") + "</ul></details>" : "";
     if (ctx.hasToc) {
       html = html.replace("\u0002TOC\u0002", tocHtml).replace(/\u0002TOC\u0002/g, "").replace("\u0002FIRSTH\u0002", "");
     } else {
-      html = html.replace("\u0002FIRSTH\u0002", toc.length >= 2 ? tocHtml : "");
+      html = html.replace("\u0002FIRSTH\u0002", !opts.noAutoToc && toc.length >= 2 ? tocHtml : "");
     }
 
     // 각주

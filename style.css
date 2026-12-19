@@ -136,3 +136,62 @@ table.recent { width: 100%; margin-top: 12px; font-size: 14px; }
 .wtable.members { width: 100%; max-width: 640px; table-layout: fixed; }
 .wtable.members td { padding: 8px 4px; }
 .members .wimg { width: 100% !important; max-width: 130px; }
+
+/* 세상탈출 문서 레이아웃 — 기존 청록 테마 유지 */
+:root { --profile-label: #e4f2f0; --profile-head: #007e73; }
+@media (prefers-color-scheme: dark) {
+  :root { --profile-label: #274340; --profile-head: #007e73; }
+}
+.top-inner, .wrap { max-width: 1280px; }
+.wrap { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 16px; align-items: start; }
+.doc { min-width: 0; padding: 24px 26px 32px; }
+.doc-heading { flex: 1 1 190px; min-width: 0; }
+.doc-title { font-size: 34px; line-height: 1.22; }
+.doc-sub { text-align: left; margin-top: 7px; font-size: 13px; }
+.doc-head { gap: 12px; }
+.cats { padding: 5px 9px; border-radius: 2px; }
+.content { display: flow-root; }
+.wh { clear: both; scroll-margin-top: 85px; }
+.toc { border-radius: 1px; min-width: 185px; max-width: 100%; padding: 10px 14px; }
+.toc-title { cursor: pointer; margin-bottom: 6px; }
+.toc li a { display: block; color: var(--link); }
+.toc .toc1 { padding-left: 16px; }
+.toc .toc2 { padding-left: 30px; }
+.profilebox { float: right; width: min(46%, 360px); margin: 6px 0 18px 18px; }
+.profilebox .wtable { width: 100%; table-layout: fixed; }
+.profilebox .wtable td { overflow-wrap: anywhere; }
+.profilebox .wtable td:first-child:not([colspan]) { width: 36%; background: var(--profile-label); font-weight: 600; }
+.profilebox .wtable tr:first-child td { background: var(--profile-head); color: white; padding: 10px; font-weight: 700; text-align: center; }
+.profilebox .wtable .wimg { width: 100% !important; max-width: 280px; border-radius: 0; }
+.wtable.members { max-width: 100%; }
+.wtable.members td[colspan] { padding: 10px; }
+.wiki-sidebar { display: grid; gap: 12px; min-width: 0; }
+.side-panel { background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 14px; }
+.side-panel h2 { font-size: 16px; margin: 0 0 10px; display: flex; align-items: center; justify-content: space-between; }
+.side-panel h2 a { color: var(--muted); font-size: 22px; line-height: 1; }
+.side-panel ul { list-style: none; padding: 0; margin: 0; }
+.side-panel li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.side-panel li:last-child { border-bottom: 0; }
+.side-panel li a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-panel time { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.doc-home .wikibox:first-child { background: var(--profile-label); border-left: 4px solid var(--main); padding: 18px; margin-top: 8px; }
+@media (max-width: 960px) {
+  .wrap { grid-template-columns: minmax(0, 1fr); }
+  .wiki-sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .doc { padding: 16px 14px 24px; }
+  .doc-title { font-size: 28px; }
+  .doc-btns { flex-wrap: wrap; }
+  .profilebox { float: none; width: 100%; max-width: 360px; margin: 10px auto 16px; }
+  .toc { display: block; }
+  .wtable.members .wimg { max-width: 96px; }
+  .wiki-sidebar { grid-template-columns: 1fr; }
+  .wh { scroll-margin-top: 112px; }
+}
+@media (max-width: 480px) {
+  .wtable.members { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wtable.members tbody, .wtable.members tr { display: contents; }
+  .wtable.members td { width: auto; min-width: 0; }
+  .wtable.members td[colspan] { grid-column: 1 / -1; }
+}
