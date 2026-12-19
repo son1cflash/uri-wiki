@@ -164,6 +164,10 @@
       : "";
 
     $doc.innerHTML = head(title, buttons, sub) + cats + `<div class="content">${res.html}</div>` + catList;
+    // 사진을 바꿔도 예전 사진이 남지 않게, 사이트가 새로 올라갈 때마다 주소를 바꿔서 불러오기
+    if (idx.built) $doc.querySelectorAll('img.wimg[src^="files/"]').forEach((img) => {
+      img.src = img.getAttribute("src") + "?v=" + encodeURIComponent(idx.built);
+    });
     // Keep member source documents editable without requiring layout markup.
     if (res.categories.includes("세상탈출 멤버") || title === "세상탈출") {
       const box = [...$doc.querySelectorAll(".content > .wikibox")].find(b =>

@@ -54,5 +54,5 @@ for line in log.splitlines():
         docs[t]["a"] = cur["a"]
 
 with open("index.json", "w", encoding="utf-8") as fh:
-    json.dump({"docs": sorted(docs.values(), key=lambda d: d["t"]), "recent": recent}, fh, ensure_ascii=False)
+    json.dump({"docs": sorted(docs.values(), key=lambda d: d["t"]), "recent": recent, "built": os.environ.get("GITHUB_SHA", "")[:12] or str(int(__import__("time").time()))}, fh, ensure_ascii=False)
 print(f"{len(docs)} docs, {len(recent)} recent changes")
