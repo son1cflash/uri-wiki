@@ -1,5 +1,6 @@
 """w/ 폴더의 문서들과 git 기록으로 index.json(문서 목록, 검색용 내용, 최근 변경)을 만든다."""
 import json
+import re
 import os
 import subprocess
 
@@ -35,6 +36,10 @@ for line in log.splitlines():
     if line.startswith("@@"):
         parts = line[2:].split("\t", 3)
         cur = {"a": parts[1], "d": parts[2], "msg": parts[3] if len(parts) > 3 else ""}
+        # 위키 안 편집기로 저장한 경우 "[위키 편집: 닉네임] ..." 에서 닉네임을 편집자로 쓰기
+        m = re.match(r"^\[위키 편집: (.{1,30}?)\] (.*)$", cur["msg"])
+        if m:
+            cur["a"], cur["msg"] = m.group(1), m.group(2)
         continue
     if not line.strip() or cur is None:
         continue
